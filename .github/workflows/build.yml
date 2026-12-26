@@ -1,1 +1,339 @@
-
+name: Buat APK YT AKU
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Tulis kode aplikasi
+        run: |
+          mkdir -p app/src/main/java/id/ytaku app/src/main/res/drawable
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'id.ytaku'
+            compileSdk 34
+            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 4; versionName '4.0' }
+          }
+          EOF
+          cat > app/src/main/res/drawable/ic.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#E50914" android:pathData="M0,0h108v108h-108z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M40,32L80,54L40,76z"/>
+          </vector>
+          EOF
+          icon() { echo "<vector xmlns:android=\"http://schemas.android.com/apk/res/android\" android:width=\"24dp\" android:height=\"24dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\"><path android:fillColor=\"#FFFFFF\" android:pathData=\"$2\"/></vector>" > app/src/main/res/drawable/$1.xml; }
+          icon home "M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"
+          icon shorts "M8,5v14l11,-7z"
+          icon plist "M3,6h12v2H3zM3,11h12v2H3zM3,16h8v2H3zM16,13v7l6,-3.5z"
+          icon star "M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21z"
+          icon me "M12,12a4,4 0,1 0,0 -8a4,4 0,1 0,0 8zM4,20v-2c0,-2.66 5.33,-4 8,-4s8,1.34 8,4v2z"
+          mkdir -p app/src/main/res/values
+          echo '<resources><style name="App" parent="@android:style/Theme.Material.NoActionBar"><item name="android:statusBarColor">#0F0F0F</item><item name="android:navigationBarColor">#0F0F0F</item><item name="android:windowBackground">@android:color/black</item><item name="android:colorAccent">#FF2D3A</item></style></resources>' > app/src/main/res/values/styles.xml
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.WAKE_LOCK"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <application android:label="YT AKU" android:icon="@drawable/ic" android:theme="@style/App">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+                <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+              </activity>
+              <service android:name=".PlayService" android:foregroundServiceType="mediaPlayback"/>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/id/ytaku/PlayService.java <<'EOF'
+          package id.ytaku;
+          import android.app.*;
+          import android.content.Intent;
+          import android.media.MediaMetadata;
+          import android.media.session.*;
+          import android.os.*;
+          public class PlayService extends Service {
+            PowerManager.WakeLock lock;
+            MediaSession session;
+            public void onCreate() {
+              getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("play", "Pemutaran", NotificationManager.IMPORTANCE_LOW));
+              session = new MediaSession(this, "ytaku");
+              session.setCallback(new MediaSession.Callback() {
+                public void onPlay() { send("play"); }
+                public void onPause() { send("pause"); }
+                public void onSkipToNext() { send("next"); }
+                public void onSkipToPrevious() { send("prev"); }
+              });
+              session.setActive(true);
+              lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytaku:play");
+              lock.acquire(4 * 60 * 60 * 1000L);
+              show("YT AKU", false);
+            }
+            public int onStartCommand(Intent i, int f, int id) {
+              if (i != null && i.hasExtra("title")) show(i.getStringExtra("title"), i.getBooleanExtra("on", false));
+              return START_NOT_STICKY;
+            }
+            void send(String c) { sendBroadcast(new Intent("id.ytaku.CTL").setPackage(getPackageName()).putExtra("c", c)); }
+            Notification.Action action(int icon, String name, String c, int code) {
+              PendingIntent p = PendingIntent.getBroadcast(this, code, new Intent("id.ytaku.CTL").setPackage(getPackageName()).putExtra("c", c), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+              return new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), name, p).build();
+            }
+            void show(String title, boolean on) {
+              session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).build());
+              session.setPlaybackState(new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                .setState(on ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build());
+              PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+              startForeground(1, new Notification.Builder(this, "play").setSmallIcon(R.drawable.ic).setContentTitle(title).setContentIntent(open)
+                .addAction(action(android.R.drawable.ic_media_rew, "Mundur 10 detik", "prev", 1))
+                .addAction(action(on ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, on ? "Jeda" : "Putar", on ? "pause" : "play", 2))
+                .addAction(action(android.R.drawable.ic_media_ff, "Maju 10 detik", "next", 3))
+                .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2)).build());
+            }
+            public void onDestroy() { session.release(); if (lock.isHeld()) lock.release(); }
+            public void onTaskRemoved(Intent i) { stopSelf(); }
+            public IBinder onBind(Intent i) { return null; }
+          }
+          EOF
+          cat > app/src/main/java/id/ytaku/MainActivity.java <<'EOF'
+          package id.ytaku;
+          import android.app.*;
+          import android.content.*;
+          import android.os.*;
+          import android.view.*;
+          import android.webkit.*;
+          import android.widget.*;
+          public class MainActivity extends Activity {
+            static final String HOME = "https://m.youtube.com";
+            static final String JS = "(function(){if(window.__yt)return;window.__yt=1;"
+              + "Object.defineProperty(document,'hidden',{get:function(){return false}});"
+              + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'}});"
+              + "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);"
+              + "var s=document.createElement('style');s.textContent='ytm-mobile-topbar-renderer,ytm-pivot-bar-renderer,ytm-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ad-slot-renderer{display:none!important}ytm-app{padding-top:0!important}.player-container{top:0!important}';document.documentElement.appendChild(s);"
+              + "setInterval(function(){var v=document.querySelector('video');if(!v)return;"
+              + "document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button').forEach(function(b){b.click()});"
+              + "if(document.querySelector('.ad-showing')){window.__ad=1;v.muted=true;v.playbackRate=16;if(isFinite(v.duration))v.currentTime=v.duration;}"
+              + "else{if(window.__ad){v.muted=false;window.__ad=0}v.playbackRate=window.__sp||1;v.loop=!!window.__loop;(window.__seg||[]).forEach(function(g){if(v.currentTime>=g[0]&&v.currentTime<g[1]-0.5)v.currentTime=g[1]});}},400);})()";
+            WebView web; FrameLayout root; LinearLayout main, bar; View full, top; String last = "";
+            Handler timer = new Handler(Looper.getMainLooper()), timer2 = new Handler(Looper.getMainLooper());
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              web = new WebView(this) {
+                protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(View.VISIBLE); }
+              };
+              WebSettings st = web.getSettings();
+              st.setJavaScriptEnabled(true); st.setDomStorageEnabled(true); st.setMediaPlaybackRequiresUserGesture(false);
+              web.setWebViewClient(new WebViewClient() {
+                public void onPageFinished(WebView w, String u) { w.evaluateJavascript(JS, null); }
+              public void doUpdateVisitedHistory(WebView w, String u, boolean r) { visit(u); }
+              });
+              web.setWebChromeClient(new WebChromeClient() {
+                public void onProgressChanged(WebView w, int p) { if (p > 30) w.evaluateJavascript(JS, null); }
+                public void onShowCustomView(View v, CustomViewCallback c) {
+                  full = v; main.setVisibility(View.GONE); root.addView(v);
+                  setRequestedOrientation(6);
+                  getWindow().getDecorView().setSystemUiVisibility(5894);
+                }
+                public void onHideCustomView() {
+                  root.removeView(full); full = null; main.setVisibility(View.VISIBLE);
+                  setRequestedOrientation(-1);
+                  getWindow().getDecorView().setSystemUiVisibility(0);
+                }
+              });
+              bar = new LinearLayout(this); bar.setBackgroundColor(0xFF0F0F0F);
+              button("Beranda", R.drawable.home, v -> web.loadUrl(HOME));
+            button("Shorts", R.drawable.shorts, v -> web.loadUrl(HOME + "/shorts"));
+            button("Playlist", R.drawable.plist, v -> playlists(null));
+            button("Favorit", R.drawable.star, v -> list("fav", "Favorit"));
+            button("Anda", R.drawable.me, v -> menu());
+            tint((Button) bar.getChildAt(0));
+            CookieManager.getInstance().setCookie("https://m.youtube.com", "PREF=f6=400; Domain=.youtube.com");
+            main = new LinearLayout(this); main.setOrientation(LinearLayout.VERTICAL);
+              EditText q = new EditText(this);
+            q.setHint("🔍 Cari di YT AKU"); q.setSingleLine(); q.setTextColor(-1); q.setHintTextColor(0xFFAAAAAA); android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable(); pill.setColor(0xFF272727); pill.setCornerRadius(100);
+            q.setBackground(pill); q.setPadding(40,22,40,22); q.setTextSize(15);
+            q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            q.setOnEditorActionListener((t, id, e) -> {
+              web.loadUrl(HOME + "/results?search_query=" + android.net.Uri.encode(q.getText().toString()));
+              getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(q.getWindowToken(), 0);
+              q.clearFocus(); return true;
+            });
+            TextView logo = new TextView(this);
+            logo.setText("▶ YT AKU"); logo.setTextColor(0xFFE50914); logo.setTextSize(18); logo.setTypeface(null, 1); logo.setPadding(30,0,10,0);
+            LinearLayout head = new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL); head.setBackgroundColor(0xFF0F0F0F); head.setPadding(0,14,24,14);
+            head.addView(logo); head.addView(q, new LinearLayout.LayoutParams(0, -2, 1));
+            top = head; main.addView(head);
+            main.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+              main.addView(bar);
+              root = new FrameLayout(this); root.addView(main); setContentView(root);
+              if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+              startForegroundService(new Intent(this, PlayService.class));
+              open(getIntent());
+            registerReceiver(control, new IntentFilter("id.ytaku.CTL"), Context.RECEIVER_NOT_EXPORTED);
+            poll.run();
+            }
+            void button(String t, int icon, View.OnClickListener l) {
+            Button x = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            x.setText(t); x.setTextSize(11); x.setAllCaps(false); x.setMinWidth(0); x.setMinimumWidth(0); x.setPadding(0,18,0,10);
+            x.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0);
+            x.setOnClickListener(v -> { tint(x); l.onClick(v); });
+            bar.addView(x, new LinearLayout.LayoutParams(0, -2, 1));
+          }
+          void tint(Button on) {
+            for (int i = 0; i < bar.getChildCount(); i++) {
+              Button x = (Button) bar.getChildAt(i);
+              int c = x == on ? 0xFFFFFFFF : 0xFF808080;
+              x.setTextColor(c); x.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(c));
+            }
+          }
+          void sheet(AlertDialog d) {
+            d.show();
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setColor(0xFF212121); g.setCornerRadius(48);
+            Window w = d.getWindow(); w.setBackgroundDrawable(g); w.setGravity(Gravity.BOTTOM); w.setLayout(-1, -2);
+          }
+          void pipStyle(boolean on) {
+            js(on ? "(function(){var s=document.createElement('style');s.id='pip';s.textContent='.player-container{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important}#movie_player,.html5-video-container,video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}';document.documentElement.appendChild(s)})()"
+              : "document.querySelectorAll('#pip').forEach(function(e){e.remove()})");
+          }
+          void pip() {
+            if (full == null) pipStyle(true);
+            try {
+              if (enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(16, 9)).build())) return;
+            } catch (Exception e) {}
+            pipStyle(false);
+            toast("Aktifkan izin Picture-in-picture untuk YT AKU");
+            try { startActivity(new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS")); } catch (Exception e) {}
+          }
+          protected void onUserLeaveHint() { if (state.startsWith("true")) pip(); }
+          interface Pick { void on(String s); }
+            void visit(String u) {
+            if (u.equals(last)) return;
+            last = u; js("window.__seg=[]");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:[?&]v=|/shorts/)([\\w-]{11})").matcher(u);
+            if (!m.find()) return;
+            String id = m.group(1);
+            timer2.postDelayed(() -> { if (u.equals(web.getUrl())) save("his", u); }, 3000);
+            new Thread(() -> {
+              try (java.io.InputStream in = new java.net.URL("https://sponsor.ajax.app/api/skipSegments?videoID=" + id + "&categories=%5B%22sponsor%22,%22selfpromo%22,%22intro%22%5D").openStream()) {
+                org.json.JSONArray a = new org.json.JSONArray(new java.util.Scanner(in, "UTF-8").useDelimiter("\\A").next()), out = new org.json.JSONArray();
+                for (int i = 0; i < a.length(); i++) out.put(a.getJSONObject(i).getJSONArray("segment"));
+                runOnUiThread(() -> { if (u.equals(last) && prefs().getBoolean("sponsor", true)) js("window.__seg=" + out); });
+              } catch (Exception e) {}
+            }).start();
+          }
+          SharedPreferences prefs() { return getSharedPreferences("yt", 0); }
+          org.json.JSONArray read(String k) {
+            try { return new org.json.JSONArray(prefs().getString(k, "[]")); } catch (Exception e) { return new org.json.JSONArray(); }
+          }
+          void save(String k, String u) {
+            try {
+              org.json.JSONArray old = read(k), a = new org.json.JSONArray();
+              a.put(new org.json.JSONObject().put("t", web.getTitle()).put("u", u));
+              for (int i = 0; i < old.length() && a.length() < 100; i++)
+                if (!old.getJSONObject(i).getString("u").equals(u)) a.put(old.getJSONObject(i));
+              prefs().edit().putString(k, a.toString()).apply();
+            } catch (Exception e) {}
+          }
+          void list(String k, String title) {
+            org.json.JSONArray a = read(k);
+            String[] names = new String[a.length()];
+            for (int i = 0; i < names.length; i++) names[i] = a.optJSONObject(i).optString("t");
+            AlertDialog box = new AlertDialog.Builder(this).setTitle(title + (names.length == 0 ? " (kosong)" : ""))
+              .setItems(names, (d, i) -> web.loadUrl(a.optJSONObject(i).optString("u")))
+              .setNeutralButton("Hapus semua", (d, i) -> prefs().edit().remove(k).apply()).create();
+            sheet(box);
+          }
+          void menu() {
+            boolean sp = prefs().getBoolean("sponsor", true);
+            String[] m = {"★  Simpan ke favorit", "🕘  Riwayat", "➕  Tambah ke playlist", "⚡  Kecepatan", "🔁  Ulangi video", "🌙  Timer tidur", "🗗  Picture-in-Picture", "📤  Bagikan", "🔗  Salin tautan", "🔄  Muat ulang", "⏭  Lewati sponsor: " + (sp ? "AKTIF" : "MATI")};
+            AlertDialog box = new AlertDialog.Builder(this).setTitle("YT AKU").setItems(m, (d, i) -> {
+              String u = web.getUrl();
+              if (i == 0) { save("fav", u); toast("Disimpan"); }
+              if (i == 1) list("his", "Riwayat");
+              if (i == 2) playlists(u);
+              if (i == 3) choose("Kecepatan", new String[]{"0.5","0.75","1","1.25","1.5","1.75","2"}, x -> js("window.__sp=" + x));
+              if (i == 4) choose("Ulangi video", new String[]{"Aktif","Mati"}, x -> js("window.__loop=" + x.equals("Aktif")));
+              if (i == 5) choose("Berhenti setelah (menit)", new String[]{"15","30","60","90","Batal"}, x -> {
+                timer.removeCallbacksAndMessages(null);
+                if (!x.equals("Batal")) timer.postDelayed(() -> js("document.querySelector('video').pause()"), Long.parseLong(x) * 60000);
+              });
+              if (i == 6) pip();
+              if (i == 7) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), "Bagikan").addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION));
+              if (i == 8) { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("tautan", u)); toast("Tautan disalin"); }
+              if (i == 9) web.reload();
+              if (i == 10) { prefs().edit().putBoolean("sponsor", !sp).apply(); last = ""; js("window.__seg=[]"); if (u != null) visit(u); }
+            }).create();
+            sheet(box);
+          }
+          void playlists(String add) {
+            org.json.JSONArray a = read("pl");
+            String[] names = new String[a.length() + 1];
+            for (int i = 0; i < a.length(); i++) names[i] = a.optString(i);
+            names[a.length()] = "+ Playlist baru";
+            choose(add == null ? "Playlist" : "Simpan ke playlist", names, n -> {
+              if (!n.equals("+ Playlist baru")) { if (add == null) list("pl_" + n, n); else { save("pl_" + n, add); toast("Disimpan"); } return; }
+              EditText e = new EditText(this);
+              new AlertDialog.Builder(this).setTitle("Nama playlist").setView(e).setPositiveButton("Buat", (d, i) -> {
+                String name = e.getText().toString().trim();
+                if (name.isEmpty() || name.equals("+ Playlist baru")) return;
+                for (int k = 0; k < a.length(); k++) if (a.optString(k).equals(name)) return;
+                prefs().edit().putString("pl", a.put(name).toString()).apply();
+                if (add != null) save("pl_" + name, add);
+                toast("Playlist dibuat");
+              }).show();
+            });
+          }
+          BroadcastReceiver control = new BroadcastReceiver() {
+            public void onReceive(Context c, Intent i) {
+              String x = i.getStringExtra("c");
+              String act = x.equals("play") ? "v.play()" : x.equals("pause") ? "v.pause()" : x.equals("next") ? "v.currentTime+=10" : "v.currentTime-=10";
+              js("(function(){var v=document.querySelector('video');if(v)" + act + "})()");
+            }
+          };
+          String state = "";
+          Runnable poll = new Runnable() {
+            public void run() {
+              web.evaluateJavascript("(function(){var v=document.querySelector('video');return !!(v&&!v.paused)})()", r -> {
+                boolean on = "true".equals(r);
+                String title = String.valueOf(web.getTitle()), now = on + title;
+                if (!now.equals(state)) { state = now; startService(new Intent(MainActivity.this, PlayService.class).putExtra("title", title).putExtra("on", on)); }
+              });
+              timer2.postDelayed(this, 1500);
+            }
+          };
+          void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+          void choose(String title, String[] items, Pick p) {
+              sheet(new AlertDialog.Builder(this).setTitle(title).setItems(items, (d, i) -> p.on(items[i])).create());
+            }
+            void js(String s) { web.evaluateJavascript(s, null); }
+            void open(Intent i) {
+              String t = i.getStringExtra(Intent.EXTRA_TEXT);
+              if (t != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/\\S+").matcher(t);
+                if (m.find()) { web.loadUrl(m.group()); return; }
+              }
+              if (web.getUrl() == null) web.loadUrl(HOME);
+            }
+            protected void onNewIntent(Intent i) { super.onNewIntent(i); open(i); }
+            public void onPictureInPictureModeChanged(boolean on, android.content.res.Configuration c) { if (!on) pipStyle(false); bar.setVisibility(on ? View.GONE : View.VISIBLE); top.setVisibility(on ? View.GONE : View.VISIBLE); }
+            public void onBackPressed() {
+              if (full != null) js("document.exitFullscreen()");
+              else if (web.canGoBack()) web.goBack();
+              else moveTaskToBack(true);
+            }
+            protected void onDestroy() { timer2.removeCallbacksAndMessages(null); unregisterReceiver(control); stopService(new Intent(this, PlayService.class)); web.destroy(); super.onDestroy(); }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: YT-AKU, path: app/build/outputs/apk/debug/app-debug.apk }
