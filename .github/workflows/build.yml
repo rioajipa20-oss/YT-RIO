@@ -21,7 +21,7 @@ jobs:
           android {
             namespace 'id.ytaku'
             compileSdk 34
-            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 4; versionName '4.0' }
+            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 5; versionName '5.0' }
           }
           EOF
           cat > app/src/main/res/drawable/ic.xml <<'EOF'
@@ -119,6 +119,7 @@ jobs:
               + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'}});"
               + "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);"
               + "var s=document.createElement('style');s.textContent='ytm-mobile-topbar-renderer,ytm-pivot-bar-renderer,ytm-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ad-slot-renderer{display:none!important}ytm-app{padding-top:0!important}.player-container{top:0!important}';document.documentElement.appendChild(s);"
+              + "document.addEventListener('pause',function(e){var v=e.target;if(window.__keep&&!v.ended)setTimeout(function(){if(window.__keep&&v.paused)v.play()},150)},true);"
               + "setInterval(function(){var v=document.querySelector('video');if(!v)return;"
               + "document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button').forEach(function(b){b.click()});"
               + "if(document.querySelector('.ad-showing')){window.__ad=1;v.muted=true;v.playbackRate=16;if(isFinite(v.duration))v.currentTime=v.duration;}"
@@ -265,7 +266,7 @@ jobs:
               if (i == 4) choose("Ulangi video", new String[]{"Aktif","Mati"}, x -> js("window.__loop=" + x.equals("Aktif")));
               if (i == 5) choose("Berhenti setelah (menit)", new String[]{"15","30","60","90","Batal"}, x -> {
                 timer.removeCallbacksAndMessages(null);
-                if (!x.equals("Batal")) timer.postDelayed(() -> js("document.querySelector('video').pause()"), Long.parseLong(x) * 60000);
+                if (!x.equals("Batal")) timer.postDelayed(() -> js("window.__keep=0;document.querySelector('video').pause()"), Long.parseLong(x) * 60000);
               });
               if (i == 6) pip();
               if (i == 7) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), "Bagikan").addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION));
@@ -296,11 +297,17 @@ jobs:
           BroadcastReceiver control = new BroadcastReceiver() {
             public void onReceive(Context c, Intent i) {
               String x = i.getStringExtra("c");
+              if (x.equals("pause")) js("window.__keep=0");
+              if (x.equals("play") && away) js("window.__keep=1");
               String act = x.equals("play") ? "v.play()" : x.equals("pause") ? "v.pause()" : x.equals("next") ? "v.currentTime+=10" : "v.currentTime-=10";
               js("(function(){var v=document.querySelector('video');if(v)" + act + "})()");
             }
           };
           String state = "";
+          boolean away;
+          protected void onPause() { super.onPause(); away = true; if (state.startsWith("true")) js("window.__keep=1"); }
+          protected void onResume() { super.onResume(); away = false; js("window.__keep=0"); }
+          protected void onStop() { super.onStop(); web.onResume(); web.resumeTimers(); }
           Runnable poll = new Runnable() {
             public void run() {
               web.evaluateJavascript("(function(){var v=document.querySelector('video');return !!(v&&!v.paused)})()", r -> {
