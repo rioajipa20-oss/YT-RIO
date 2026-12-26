@@ -21,7 +21,7 @@ jobs:
           android {
             namespace 'id.ytaku'
             compileSdk 34
-            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 5; versionName '5.0' }
+            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 6; versionName '6.0' }
           }
           EOF
           cat > app/src/main/res/drawable/ic.xml <<'EOF'
@@ -119,7 +119,10 @@ jobs:
               + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'}});"
               + "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);"
               + "var s=document.createElement('style');s.textContent='ytm-mobile-topbar-renderer,ytm-pivot-bar-renderer,ytm-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ad-slot-renderer{display:none!important}ytm-app{padding-top:0!important}.player-container{top:0!important}';document.documentElement.appendChild(s);"
-              + "document.addEventListener('pause',function(e){var v=e.target;if(window.__keep&&!v.ended)setTimeout(function(){if(window.__keep&&v.paused)v.play()},150)},true);"
+              + "var P=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){if(!window.__keep)return P.apply(this,arguments)};"
+              + "Object.defineProperty(document,'webkitHidden',{get:function(){return false}});"
+              + "Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible'}});"
+              + "['visibilitychange','webkitvisibilitychange','blur','pagehide','freeze'].forEach(function(n){window.addEventListener(n,function(e){if(window.__keep||n!='blur')e.stopImmediatePropagation()},true)});"
               + "setInterval(function(){var v=document.querySelector('video');if(!v)return;"
               + "document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button').forEach(function(b){b.click()});"
               + "if(document.querySelector('.ad-showing')){window.__ad=1;v.muted=true;v.playbackRate=16;if(isFinite(v.duration))v.currentTime=v.duration;}"
@@ -130,6 +133,7 @@ jobs:
               super.onCreate(b);
               web = new WebView(this) {
                 protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(View.VISIBLE); }
+                public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(true); }
               };
               WebSettings st = web.getSettings();
               st.setJavaScriptEnabled(true); st.setDomStorageEnabled(true); st.setMediaPlaybackRequiresUserGesture(false);
@@ -215,7 +219,6 @@ jobs:
             toast("Aktifkan izin Picture-in-picture untuk YT AKU");
             try { startActivity(new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS")); } catch (Exception e) {}
           }
-          protected void onUserLeaveHint() { if (state.startsWith("true")) pip(); }
           interface Pick { void on(String s); }
             void visit(String u) {
             if (u.equals(last)) return;
