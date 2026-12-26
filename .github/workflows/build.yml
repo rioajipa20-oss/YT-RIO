@@ -21,7 +21,7 @@ jobs:
           android {
             namespace 'id.ytaku'
             compileSdk 34
-            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 6; versionName '6.0' }
+            defaultConfig { applicationId 'id.ytaku'; minSdk 26; targetSdk 34; versionCode 7; versionName '7.0' }
           }
           EOF
           cat > app/src/main/res/drawable/ic.xml <<'EOF'
@@ -124,8 +124,8 @@ jobs:
               + "Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible'}});"
               + "['visibilitychange','webkitvisibilitychange','blur','pagehide','freeze'].forEach(function(n){window.addEventListener(n,function(e){if(window.__keep||n!='blur')e.stopImmediatePropagation()},true)});"
               + "setInterval(function(){var v=document.querySelector('video');if(!v)return;"
-              + "document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button').forEach(function(b){b.click()});"
-              + "if(document.querySelector('.ad-showing')){window.__ad=1;v.muted=true;v.playbackRate=16;if(isFinite(v.duration))v.currentTime=v.duration;}"
+              + "document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytp-ad-skip-button-container button,.videoAdUiSkipButton,button[class*=skip-ad],button[class*=ad-skip]').forEach(function(b){b.click()});"
+              + "if(document.querySelector('.ad-showing,.ad-interrupting,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout')){window.__ad=1;v.muted=true;v.playbackRate=16;if(isFinite(v.duration))v.currentTime=v.duration;}"
               + "else{if(window.__ad){v.muted=false;window.__ad=0}v.playbackRate=window.__sp||1;v.loop=!!window.__loop;(window.__seg||[]).forEach(function(g){if(v.currentTime>=g[0]&&v.currentTime<g[1]-0.5)v.currentTime=g[1]});}},400);})()";
             WebView web; FrameLayout root; LinearLayout main, bar; View full, top; String last = "";
             Handler timer = new Handler(Looper.getMainLooper()), timer2 = new Handler(Looper.getMainLooper());
@@ -313,6 +313,7 @@ jobs:
           protected void onStop() { super.onStop(); web.onResume(); web.resumeTimers(); }
           Runnable poll = new Runnable() {
             public void run() {
+              web.evaluateJavascript(JS, null);
               web.evaluateJavascript("(function(){var v=document.querySelector('video');return !!(v&&!v.paused)})()", r -> {
                 boolean on = "true".equals(r);
                 String title = String.valueOf(web.getTitle()), now = on + title;
